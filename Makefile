@@ -1,4 +1,4 @@
-.PHONY: help sync data eda baselines lab lint report clean
+.PHONY: help sync data eda baselines NN_FF lab lint report clean
 
 REPORT_DIR := report
 REPORT := main
@@ -12,6 +12,7 @@ help:
 	@echo "make data    - descargar el dataset a data/"
 	@echo "make eda     - ejecutar notebooks/00_EDA.ipynb in-place"
 	@echo "make baselines - ejecutar notebooks/01_baselines.ipynb in-place"
+	@echo "make NN_FF   - ejecutar notebooks/02_NN_FF.ipynb in-place"
 	@echo "make lab     - abrir JupyterLab"
 	@echo "make lint    - ruff check"
 	@echo "make report  - compilar report/main.pdf (pdflatex + bibtex)"
@@ -28,6 +29,9 @@ eda: data
 
 baselines: data
 	uv run jupyter nbconvert --to notebook --execute --inplace notebooks/01_baselines.ipynb
+
+NN_FF: data
+	uv run jupyter nbconvert --to notebook --execute --inplace notebooks/02_NN_FF.ipynb
 
 lab: sync
 	uv run jupyter lab

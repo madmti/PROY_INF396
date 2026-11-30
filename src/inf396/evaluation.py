@@ -2,7 +2,7 @@
 
 import numpy as np
 import pandas as pd
-from sklearn.base import BaseEstimator
+from sklearn.base import BaseEstimator, clone
 from sklearn.metrics import confusion_matrix
 from sklearn.model_selection import StratifiedKFold, cross_val_predict
 from sklearn.pipeline import Pipeline
@@ -57,3 +57,33 @@ def repeated_balanced_cv(
             rows.append({"model": name, "rep": rep, **error_rates(yb, pred)})
     return pd.DataFrame(rows)
 
+
+def repeated_balanced_full_eval(
+    models: dict[str, BaseEstimator],
+    X: pd.DataFrame,
+    y: pd.Series,
+    n_reps: int = 5,
+    n_splits: int = 10,
+    n_jobs: int = -1,
+) -> pd.DataFrame:
+    """Entrena con la muestra balanceada y evalua sobre todo el dataset.
+
+    Cada empresa se predice con un modelo que no la vio: las 440 de la muestra
+    balanceada con CV estratificada (prediccion fuera del pliegue) y las sanas
+    restantes con el modelo ajustado sobre toda la muestra balanceada.
+    Devuelve un DataFrame con una fila por (modelo, repeticion).
+    """
+    rows = []
+    for rep in range(n_reps):
+        print(f"  -> Ejecutando repetición {rep + 1}/{n_reps}...", flush=True)
+        Xb, yb = balanced_subsample(X, y, rep)
+        rest = X.index.difference(Xb.index)
+        cv = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=rep)
+        for name, model in models.items():
+            pipe = Pipeline([*preprocessing_steps(), ("model", clone(model))])
+            pred_b = cross_val_predict(pipe, Xb, yb, cv=cv, n_jobs=n_jobs)
+            pred_rest = pipe.fit(Xb, yb).predict(X.loc[rest])
+            y_all = pd.concat([yb, y.loc[rest]])
+            pred_all = np.concatenate([pred_b, pred_rest])
+            rows.append({"model": name, "rep": rep, **error_rates(y_all, pred_all)})
+    return pd.DataFrame(rows)

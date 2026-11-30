@@ -1,0 +1,8 @@
+,bal_acc,bal_acc,type1,type1,type2,type2
+,mean,std,mean,std,mean,std
+model,,,,,,
+Red FF (2 capas),85.8,0.5,13.5,1.0,14.9,0.7
+SVM lineal,83.5,0.6,16.2,1.7,16.8,1.6
+LogReg L2,85.6,0.7,13.9,2.0,14.9,0.8
+LogReg L1,84.8,0.7,14.8,1.8,15.6,1.1
+KNN (K=7),84.1,0.6,18.0,1.6,13.7,0.7

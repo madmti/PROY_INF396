@@ -32,6 +32,7 @@ Taiwanese Bankruptcy Prediction Dataset (UCI #572 / Kaggle `fedesoriano/company-
 make data     # guarda data/taiwanese_bankruptcy.csv (ignorado por git)
 make eda      # ejecuta notebooks/00_EDA.ipynb
 make baselines # ejecuta notebooks/01_baselines.ipynb
+make NN_FF    # ejecuta notebooks/02_NN_FF.ipynb
 ```
 
 ## Informe
