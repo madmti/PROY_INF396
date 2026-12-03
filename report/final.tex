@@ -1,0 +1,381 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla]{babel}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage[hidelinks]{hyperref}
+\usepackage[numbers]{natbib}
+
+\graphicspath{{figures/}{../results/figures/}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.6em}
+\setlength{\emergencystretch}{3em}
+
+\title{Modelos alternativos con menos informaci\'on para la predicci\'on de la quiebra empresarial\\[0.4em]
+\large Informe final --- INF396 Introducci\'on a la Ciencia de Datos}
+\author{Tom\'as Molina R.\\ \small Ingenier\'ia Civil Inform\'atica \and Mat\'ias Pe\~naloza B.\\ \small Ingenier\'ia Civil Inform\'atica}
+\date{Diciembre 2026}
+
+\begin{document}
+\maketitle
+
+% =====================================================================
+\begin{abstract}
+Estudiamos si es posible predecir la quiebra de empresas taiwanesas usando solo sus razones financieras, sin los indicadores de gobierno corporativo que usa el estudio de referencia de Liang et al.\ \citep{liang2016}. El dataset público \citep{uci572} tiene 6.819 empresas y solo 220 quiebras (3{,}2\%), así que el accuracy usual no sirve y medimos el accuracy balanceado y los errores Tipo I y Tipo II. Replicamos el protocolo del paper (muestras balanceadas 1:1 y validación cruzada de 10 folds) y comparamos un SVM lineal (la línea base del paper), regresión logística con regularización L2 y L1, KNN y una red neuronal \textit{feedforward} de dos capas. Todos los modelos obtienen entre 84 y 86\% de accuracy balanceado, por sobre el 78--80{,}2\% del SVM del paper, con errores Tipo I de 13{,}5 a 18\%. La red neuronal (85{,}8\%) no supera de forma relevante a la regresión logística L2 (85{,}6\%), y su rendimiento depende de la regularización y no del tamaño. Sin embargo, la comparación con el paper no es directa porque la muestra de empresas sanas es distinta, y con la proporción real de quiebras solo cerca de 1 de cada 6 alertas sería correcta. Por eso el siguiente paso es ajustar el umbral de decisión.
+\end{abstract}
+
+% =====================================================================
+\section{Introducción}
+
+Predecir la quiebra de una empresa con anticipación es importante para bancos, inversionistas y reguladores: permite negar o encarecer un crédito, ajustar una cartera o intervenir a tiempo. Un enfoque habitual es usar \emph{razones financieras} calculadas a partir de los estados contables, como la rentabilidad sobre activos o el nivel de endeudamiento, como variables de un clasificador.
+
+Liang et al.\ \citep{liang2016} estudiaron empresas de Taiwán y combinaron 95 razones financieras con indicadores de gobierno corporativo (por ejemplo, la estructura de propiedad o la composición del directorio). Su principal referencia es un SVM lineal entrenado sobre una muestra balanceada de 478 empresas (239 quebradas y 239 sanas). Los indicadores de gobierno corporativo no están en la versión pública de los datos, así que nuestra pregunta es:
+
+\begin{quote}
+\emph{¿Puede un modelo entrenado solo con razones financieras (es decir, con menos información que el paper) igualar o superar al SVM lineal de Liang et al., con un error Tipo I cercano o menor al 20\%?}
+\end{quote}
+
+\textbf{Objetivos específicos.}
+\begin{enumerate}[leftmargin=1.5em]
+    \item Analizar los datos (EDA) y definir un preprocesamiento adecuado.
+    \item Replicar el protocolo de evaluación del paper y entrenar modelos clásicos (regresión logística regularizada, KNN y SVM lineal) y una red neuronal \textit{feedforward}.
+    \item Comparar los resultados con el paper, revisar que la evaluación no esté sesgada y estimar cómo se comportarían los modelos con la proporción real de quiebras.
+\end{enumerate}
+
+% =====================================================================
+\section{Problema y datos}
+
+\subsection{Datos}
+
+Usamos el dataset ``Taiwanese Bankruptcy Prediction'' (UCI \#572 \citep{uci572}), que viene de la misma fuente que el estudio de Liang et al.\ (Taiwan Economic Journal, 1999--2009). Tiene 6.819 observaciones, 95 razones financieras y una etiqueta binaria \texttt{Bankrupt?}. Solo 220 empresas quebraron (3{,}23\%). No hay valores faltantes ni filas duplicadas. La muestra no es idéntica a la del paper, que tiene 239 quiebras. Además, el dataset no identifica a las empresas ni el año, ni trae su tamaño o industria.
+
+\subsection{Por qué no sirve el accuracy}
+
+Un clasificador que siempre responde ``no quiebra'' acierta el 96{,}8\% de las veces sin haber aprendido nada. Por eso, igual que el paper, usamos tasas calculadas por clase. Si la quiebra es la clase positiva:
+\begin{align*}
+\text{Error Tipo I} &= \frac{FN}{FN+TP} \quad \text{(quiebras clasificadas como sanas)},\\
+\text{Error Tipo II} &= \frac{FP}{FP+TN} \quad \text{(sanas clasificadas como quiebra)},\\
+\text{Accuracy balanceado} &= 1 - \frac{\text{Tipo I} + \text{Tipo II}}{2}.
+\end{align*}
+El accuracy balanceado es el promedio entre la tasa de quiebras detectadas y la de sanas bien clasificadas. En una muestra 1:1 como la del paper, coincide con el accuracy usual, así que es la cifra comparable. El error Tipo I es el más costoso para un banco, porque corresponde a prestarle a una empresa que va a quebrar. Como son tasas por clase, ninguna de las tres métricas depende de la proporción de quiebras.
+
+\subsection{Punto de referencia}
+
+Usando solo razones financieras y sin selección de variables, el SVM lineal de Liang et al.\ logra 79{,}1\% de accuracy, con errores Tipo I de 20{,}2\% y Tipo II de 21{,}6\%. Con selección de variables, el accuracy va de 78 a 80{,}2\%, el Tipo I de 18 a 21\% y el Tipo II de 19 a 26\%. Ese rango es nuestra referencia.
+
+\subsection{Análisis exploratorio}
+
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{Variables sin información.} \texttt{Net Income Flag} es constante y se elimina. \texttt{Liability-Assets Flag} es binaria. Quedan 94 variables.
+    \item \textbf{Escala y asimetría.} 24 variables superan 1, algunas con valores del orden de $10^{9}$ a $10^{10}$, y 73 de las 95 tienen $|\text{asimetría}|>2$ (Figura~\ref{fig:eda}a). Unos pocos valores extremos dejan los histogramas inservibles y afectan a los modelos que dependen de la escala.
+    \item \textbf{Colinealidad.} Hay 23 pares con $|r|>0{,}95$ y 12 con $|r|>0{,}99$, como las tres versiones del ROA. \texttt{Debt ratio \%} y \texttt{Net worth/Assets} tienen $r=-1$.
+    \item \textbf{Señal.} 30 variables tienen por sí solas un AUC-ROC mayor que 0{,}8. Las más asociadas a la quiebra son de rentabilidad (\texttt{Net Income to Total Assets}, $r=-0{,}32$; \texttt{ROA(A)}, $r=-0{,}28$) y de endeudamiento (\texttt{Debt ratio \%}, $r=+0{,}25$), lo que coincide con el paper (Figura~\ref{fig:eda}b).
+    \item \textbf{Estructura.} En un PCA, las dos primeras componentes explican solo el 20\% de la varianza. Las quiebras se ubican algo más hacia valores bajos de la primera componente, pero se mezclan con las sanas (Figura~\ref{fig:eda}c).
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\linewidth]{eda_asimetria.png}\\[0.2em]
+\small (a) Histogramas de tres de las variables más asimétricas: casi todas las observaciones quedan en una sola barra.\\[0.6em]
+\includegraphics[width=0.52\linewidth]{eda_auc_univariado.png}\hfill
+\includegraphics[width=0.44\linewidth]{eda_pca.png}\\[0.2em]
+\small (b) AUC-ROC de cada variable por separado (15 mayores). \hspace{2em} (c) PCA: las quiebras se mezclan con las sanas.
+\caption{Resumen del análisis exploratorio (\texttt{notebooks/00\_EDA.ipynb}).}
+\label{fig:eda}
+\end{figure}
+
+% =====================================================================
+\section{Solución propuesta}
+
+La solución tiene cuatro partes: preprocesamiento, construcción de muestras balanceadas, modelos y protocolo de evaluación.
+
+\subsection{Preprocesamiento}
+
+\begin{enumerate}[leftmargin=1.5em]
+    \item \textbf{Eliminar la variable constante} (\texttt{Net Income Flag}).
+    \item \textbf{Recorte (winsorización).} Cada variable $x_j$ se limita a $[q_{1}(x_j),\, q_{99}(x_j)]$, sus percentiles 1 y 99. Esto reduce de 73 a 40 las variables con $|\text{asimetría}|>2$ sin eliminar observaciones.
+    \item \textbf{Estandarización.} Cada variable recortada se transforma en $z_j = (x_j - \bar{x}_j)/s_j$, con media 0 y desviación estándar 1. Así ninguna variable pesa más que otra solo por su escala, algo importante para KNN (distancias), el SVM y la regresión logística (penalización de coeficientes) y la red neuronal (optimización por gradiente).
+\end{enumerate}
+
+Los percentiles $q_1, q_{99}$, la media $\bar{x}_j$ y la desviación $s_j$ se calculan \textbf{solo con los datos de entrenamiento} de cada fold y después se aplican, ya fijos, a los datos de prueba. De este modo ninguna estadística del conjunto de prueba influye en el modelo.
+
+\subsection{Muestras balanceadas}
+
+Para replicar el diseño del paper, cada repetición $r\in\{0,\dots,9\}$ arma una muestra con las \textbf{220 quiebras} más \textbf{220 sanas elegidas al azar}, con semilla $r$, entre las 6.599 sanas. Las quiebras son siempre las mismas; entre repeticiones solo cambian las sanas. Así medimos cuánto depende el resultado de qué empresas sanas se eligieron.
+
+\subsection{Modelos}
+
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{SVM lineal} (línea base, como en el paper). El paper no reporta $C$, así que usamos el valor por defecto $C=1$.
+    \item \textbf{Regresión logística L2 y L1 (lasso)}. Con 94 variables y solo 220 quiebras, el riesgo de sobreajuste es alto y la regularización lo controla. Además, el lasso deja en cero los coeficientes poco útiles, lo que equivale a seleccionar variables, una tarea que el paper resolvió con cinco métodos distintos. La fuerza de la regularización $C$ se elige entre 5 valores con una validación cruzada interna.
+    \item \textbf{KNN con $K=7$}, el valor que usa el paper.
+    \item \textbf{Red neuronal \textit{feedforward}}: dos capas ocultas de 32 y 16 neuronas con activación ReLU, salida logística y regularización L2 con $\alpha=10$. El tamaño y $\alpha$ se eligieron con el experimento de la Sección~\ref{sec:ancho}.
+\end{itemize}
+
+\subsection{Protocolo de evaluación}
+\label{sec:protocolo}
+
+\textbf{Validación cruzada estratificada de 10 folds.} Dentro de cada repetición, las 440 empresas se mezclan y se reparten en 10 grupos (folds) de 44. \emph{Estratificada} significa que cada grupo mantiene la proporción de clases, es decir, 22 quiebras y 22 sanas. Luego, para $k=1,\dots,10$:
+\begin{itemize}[leftmargin=1.5em]
+    \item el fold $k$ es el conjunto de \emph{prueba} (44 empresas, de ellas 22 quiebras);
+    \item los otros 9 folds forman el \emph{entrenamiento} (396 empresas, de ellas 198 quiebras); el recorte, la estandarización y el modelo se ajustan solo con ellos;
+    \item el modelo ajustado predice las 44 empresas del fold $k$.
+\end{itemize}
+Al terminar, cada una de las 440 empresas fue predicha exactamente una vez, por un modelo que no la vio al entrenar. Las métricas se calculan sobre las 440 predicciones y se informa el promedio y la desviación estándar de las 10 repeticiones.
+
+Usamos dos versiones del protocolo:
+
+\textbf{Protocolo A (muestra balanceada).} Igual al del paper: las métricas se calculan solo sobre las 440 empresas de la muestra.
+
+\textbf{Protocolo B (todo el dataset).} Las otras 6.379 empresas sanas, que no entraron a la muestra, no se usan para entrenar. Las predice un modelo ajustado con las 440 de la muestra. Juntando estas predicciones con las 440 de la validación cruzada, \emph{cada una de las 6.819 empresas es predicha por un modelo que no la vio}, así que no se evalúa con datos de entrenamiento. Como las empresas que se agregan son todas sanas, el error Tipo I es el mismo que en el protocolo A, y el error Tipo II pasa a estimarse sobre las 6.599 sanas en vez de 220, con menos varianza.
+
+\begin{verbatim}
+para r = 0..9:
+    muestra = 220 quiebras + 220 sanas al azar (semilla r)
+    resto   = 6.379 sanas que no están en la muestra
+    para cada modelo:
+        pred_muestra = CV estratificada 10 folds sobre la muestra
+                       (recorte + estandarización + modelo,
+                        ajustados en cada fold)
+        [Protocolo B] ajustar el pipeline con toda la muestra
+                      pred_resto = predecir el resto
+        calcular accuracy balanceado, Tipo I y Tipo II
+promediar sobre r y comparar con el paper
+\end{verbatim}
+
+% =====================================================================
+\section{Implementación}
+
+\subsection{Arquitectura}
+
+El proyecto está en Python 3.12. El entorno se maneja con \texttt{uv} y los pasos reproducibles con un \texttt{Makefile}. La lógica reutilizable está en un paquete propio, \texttt{src/inf396}, y los experimentos en notebooks que lo usan:
+
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}lp{0.6\linewidth}@{}}
+\toprule
+\textbf{Componente} & \textbf{Responsabilidad} \\
+\midrule
+\texttt{inf396/data.py} & Descarga desde UCI y carga del CSV (\texttt{download\_dataset}, \texttt{load\_dataset}) \\
+\texttt{inf396/preprocessing.py} & Transformador \texttt{Winsorizer}, eliminación de variables constantes, pasos del pipeline \\
+\texttt{inf396/models.py} & Definición del baseline, los modelos candidatos y la red neuronal \\
+\texttt{inf396/evaluation.py} & Métricas (\texttt{error\_rates}), submuestreo balanceado y protocolos A y B \\
+\texttt{notebooks/00\_EDA} & Análisis exploratorio y figuras \\
+\texttt{notebooks/01\_baselines} & Protocolo A con los cuatro modelos clásicos y comprobaciones \\
+\texttt{notebooks/02\_NN\_FF} & Protocolo B, red neuronal y experimento de ancho/regularización \\
+\texttt{notebooks/03\_precision} & Precisión y recall con la proporción real (protocolo B) \\
+\texttt{results/} & Tablas (\texttt{.csv}) y figuras (\texttt{.png}) generadas \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Todo el flujo se reproduce con \texttt{make data}, \texttt{make eda}, \texttt{make baselines}, \texttt{make NN\_FF} y \texttt{make precision}, y el informe se compila con \texttt{make final}. Los modelos usan \texttt{scikit-learn}.
+
+\subsection{Decisiones de diseño}
+
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{Todo el preprocesamiento dentro de un \texttt{Pipeline}.} El \texttt{Winsorizer} implementa la interfaz \texttt{fit}/\texttt{transform} de \texttt{scikit-learn}, así que el recorte y el \texttt{StandardScaler} forman un \texttt{Pipeline} junto al modelo. Al pasarle ese pipeline a \texttt{cross\_val\_predict}, \texttt{scikit-learn} lo vuelve a ajustar en cada fold solo con los datos de entrenamiento. Con esto, por diseño, ninguna estadística del conjunto de prueba se filtra al modelo.
+    \item \textbf{Predicciones fuera del fold y métricas agrupadas.} En vez de promediar métricas de folds de 44 empresas, que serían muy ruidosas, se juntan las predicciones de los 10 folds y se calcula una sola matriz de confusión por repetición.
+    \item \textbf{Semillas iguales al número de repetición.} El submuestreo y la partición en folds usan la semilla $r$. Así todos los modelos se evalúan exactamente sobre las mismas muestras y folds, la comparación entre ellos es pareada y los resultados se pueden reproducir.
+    \item \textbf{Red sin parada temprana.} Con 396 empresas de entrenamiento, la validación interna que usa la parada temprana tendría unas 40 empresas, demasiado pocas: detenía el entrenamiento antes de tiempo de forma errática. Por eso la red se entrena hasta 1.000 iteraciones (optimizador Adam) y el sobreajuste se controla con la regularización L2.
+    \item \textbf{Mismo protocolo para todos los modelos.} El protocolo B se aplica a la red y también a los cuatro modelos clásicos, para que la comparación sea justa.
+\end{itemize}
+
+% =====================================================================
+\section{Experimentos y resultados}
+
+\subsection{Modelos clásicos con muestra balanceada (protocolo A)}
+
+\begin{table}[H]
+\centering
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Modelo} & \textbf{Accuracy balanceado (\%)} & \textbf{Tipo I (\%)} & \textbf{Tipo II (\%)} \\
+\midrule
+Regresión logística L2 & \textbf{85{,}6} $\pm$ 1{,}5 & \textbf{13{,}9} $\pm$ 2{,}0 & 14{,}8 $\pm$ 2{,}0 \\
+Regresión logística L1 (lasso) & 85{,}4 $\pm$ 1{,}8 & 14{,}9 $\pm$ 1{,}9 & 14{,}4 $\pm$ 2{,}4 \\
+KNN ($K=7$) & 84{,}2 $\pm$ 1{,}8 & 18{,}0 $\pm$ 1{,}6 & \textbf{13{,}5} $\pm$ 3{,}4 \\
+SVM lineal (baseline) & 84{,}0 $\pm$ 1{,}9 & 16{,}2 $\pm$ 1{,}7 & 15{,}8 $\pm$ 2{,}6 \\
+\midrule
+SVM lineal de Liang et al.\ \citep{liang2016} & 78 -- 80{,}2 & 18 -- 21 & 19 -- 26 \\
+\bottomrule
+\end{tabular}
+\caption{Protocolo A: 10 muestras balanceadas $\times$ CV de 10 folds. Promedio $\pm$ desviación estándar entre repeticiones.}
+\label{tab:baselines}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.7\linewidth]{baselines_acc.png}
+\caption{Accuracy balanceado de las 10 repeticiones del protocolo A. En azul, el baseline (SVM lineal).}
+\label{fig:baselines}
+\end{figure}
+
+Los cuatro modelos quedan sobre el rango del paper en accuracy balanceado (84--85{,}6\% contra 78--80{,}2\%) y tienen errores Tipo I y Tipo II más bajos (Tabla~\ref{tab:baselines}, Figura~\ref{fig:baselines}). Las regresiones logísticas obtienen los mejores resultados, pero la diferencia con KNN y el SVM (1{,}4 a 1{,}6 puntos) es del mismo tamaño que la variación entre repeticiones.
+
+\subsection{Comprobaciones}
+
+Como los resultados superaron lo esperado, hicimos dos comprobaciones (Tabla~\ref{tab:checks}).
+
+\textbf{Etiquetas mezcladas (prueba de permutación).} En la muestra $r=0$ se permutaron al azar las etiquetas y se repitió exactamente el mismo protocolo. Como las etiquetas ya no tienen relación con las variables, un proceso correcto no puede superar el azar (50\%). Los cuatro modelos quedaron entre 47{,}7 y 52{,}3\%, lo que descarta que información de las etiquetas de prueba se esté colando al entrenamiento. Esta prueba no detecta filtración a través de las variables (como estandarizar con todos los datos), porque con etiquetas aleatorias esa filtración tampoco ayudaría. De ese riesgo nos protege el uso del \texttt{Pipeline}.
+
+\textbf{Preprocesamiento del paper.} Reemplazamos el recorte más estandarización por solo min-max, como hace el paper (3 repeticiones). La regresión logística y el SVM quedan entre 85 y 86\%, dentro de la variación entre repeticiones. Solo KNN empeora (de 84{,}8 a 80{,}5\%), lo que se explica porque sin recorte los valores extremos distorsionan sus distancias. Por lo tanto, el preprocesamiento no explica la diferencia con el paper.
+
+\begin{table}[H]
+\centering
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Modelo} & \textbf{Etiquetas mezcladas} & \textbf{Recorte + estandarización} & \textbf{Solo min-max} \\
+\midrule
+SVM lineal & 48{,}6 & 83{,}9 & 85{,}8 \\
+LogReg L2 & 52{,}3 & 86{,}1 & 85{,}3 \\
+LogReg L1 & 51{,}4 & 85{,}6 & 85{,}9 \\
+KNN ($K=7$) & 47{,}7 & 84{,}8 & 80{,}5 \\
+\bottomrule
+\end{tabular}
+\caption{Accuracy balanceado (\%) de las comprobaciones. Etiquetas mezcladas: muestra $r=0$. Comparación de preprocesamiento: promedio de 3 repeticiones.}
+\label{tab:checks}
+\end{table}
+
+\subsection{Red neuronal: ancho y regularización}
+\label{sec:ancho}
+
+Para elegir la arquitectura probamos cinco anchos para las dos capas ocultas (la segunda con la mitad de neuronas que la primera) y tres niveles de regularización $\alpha\in\{0{,}1;\,1;\,10\}$, con el protocolo B y 5 repeticiones (Tabla~\ref{tab:ancho}, Figura~\ref{fig:ancho}).
+
+\begin{table}[H]
+\centering
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Capas ocultas} & $\alpha=0{,}1$ & $\alpha=1$ & $\alpha=10$ \\
+\midrule
+(16, 8) & 83{,}5 $\pm$ 1{,}2 & 84{,}1 $\pm$ 0{,}8 & 85{,}7 $\pm$ 0{,}5 \\
+(32, 16) & 83{,}2 $\pm$ 1{,}5 & 84{,}0 $\pm$ 1{,}4 & 85{,}7 $\pm$ 0{,}5 \\
+(64, 32) & 84{,}3 $\pm$ 1{,}0 & 84{,}3 $\pm$ 1{,}4 & 85{,}4 $\pm$ 0{,}7 \\
+(128, 64) & 84{,}3 $\pm$ 1{,}1 & 84{,}6 $\pm$ 0{,}8 & 85{,}2 $\pm$ 0{,}4 \\
+(256, 128) & 84{,}4 $\pm$ 0{,}9 & 84{,}8 $\pm$ 0{,}6 & 85{,}5 $\pm$ 0{,}9 \\
+\bottomrule
+\end{tabular}
+\caption{Accuracy balanceado (\%) de la red según su ancho y su regularización (protocolo B, 5 repeticiones).}
+\label{tab:ancho}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.7\linewidth]{nn_ff_ancho.png}
+\caption{Accuracy balanceado de la red según su ancho, para tres niveles de regularización. La línea punteada es la regresión logística L2.}
+\label{fig:ancho}
+\end{figure}
+
+Para un mismo $\alpha$, cambiar el ancho mueve el resultado alrededor de un punto, dentro de la variación entre repeticiones. Lo que sí importa es la regularización: con $\alpha=10$ todas las redes mejoran entre 1 y 2{,}5 puntos y quedan a la par de la regresión logística L2. Con tan pocos datos, a la red le va mejor cuando se la fuerza a comportarse casi como un modelo lineal. Elegimos (32, 16) con $\alpha=10$.
+
+\subsection{Comparación de todos los modelos sobre las 6.819 empresas (protocolo B)}
+
+\begin{table}[H]
+\centering
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Modelo} & \textbf{Accuracy balanceado (\%)} & \textbf{Tipo I (\%)} & \textbf{Tipo II (\%)} \\
+\midrule
+Red FF (32, 16), $\alpha=10$ & \textbf{85{,}8} $\pm$ 0{,}5 & \textbf{13{,}5} $\pm$ 1{,}0 & 14{,}9 $\pm$ 0{,}7 \\
+Regresión logística L2 & 85{,}6 $\pm$ 0{,}7 & 13{,}9 $\pm$ 2{,}0 & 14{,}9 $\pm$ 0{,}8 \\
+Regresión logística L1 & 84{,}8 $\pm$ 0{,}7 & 14{,}8 $\pm$ 1{,}8 & 15{,}6 $\pm$ 1{,}1 \\
+KNN ($K=7$) & 84{,}1 $\pm$ 0{,}6 & 18{,}0 $\pm$ 1{,}6 & \textbf{13{,}7} $\pm$ 0{,}7 \\
+SVM lineal (baseline) & 83{,}5 $\pm$ 0{,}6 & 16{,}2 $\pm$ 1{,}7 & 16{,}8 $\pm$ 1{,}6 \\
+\bottomrule
+\end{tabular}
+\caption{Protocolo B: entrenamiento con muestras balanceadas y evaluación sobre las 6.819 empresas, cada una predicha por un modelo que no la vio (10 repeticiones).}
+\label{tab:nn}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.7\linewidth]{nn_ff_acc.png}
+\caption{Accuracy balanceado de las 10 repeticiones del protocolo B. En rojo la red neuronal, en azul el baseline.}
+\label{fig:nn}
+\end{figure}
+
+La red neuronal obtiene el mejor promedio (85{,}8\%), pero solo 0{,}2 puntos sobre la regresión logística L2, con distribuciones que se superponen (Figura~\ref{fig:nn}). El error Tipo I es prácticamente igual al del protocolo A, como era de esperar, porque las quiebras se predicen con los mismos folds. El error Tipo II se estima ahora sobre 6.599 empresas sanas, por eso su desviación baja de entre 2 y 3 puntos a menos de 1{,}6.
+
+\subsection{Qué pasaría con la proporción real de quiebras}
+
+Las tasas anteriores no dependen de la proporción de quiebras, pero la \emph{precisión} sí: es la fracción de alertas que corresponden a quiebras reales, $TP/(TP+FP)$. La medimos con el mismo protocolo B, sobre las 220 quiebras y 6.599 sanas del dataset (\texttt{notebooks/03\_precision.ipynb}):
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Modelo} & \textbf{Quiebras detectadas} & \textbf{Falsas alarmas} & \textbf{Precisión (\%)} & \textbf{Recall (\%)} \\
+\midrule
+Red FF & 190 $\pm$ 2 & 986 $\pm$ 47 & 16{,}2 $\pm$ 0{,}6 & 86{,}5 $\pm$ 1{,}0 \\
+Regresión logística L2 & 189 $\pm$ 5 & 981 $\pm$ 54 & 16{,}2 $\pm$ 0{,}5 & 86{,}1 $\pm$ 2{,}0 \\
+Regresión logística L1 & 187 $\pm$ 4 & 1.026 $\pm$ 72 & 15{,}5 $\pm$ 0{,}8 & 85{,}2 $\pm$ 1{,}8 \\
+KNN ($K=7$) & 180 $\pm$ 4 & 906 $\pm$ 44 & 16{,}6 $\pm$ 0{,}5 & 82{,}0 $\pm$ 1{,}6 \\
+SVM lineal & 184 $\pm$ 4 & 1.112 $\pm$ 103 & 14{,}3 $\pm$ 1{,}0 & 83{,}8 $\pm$ 1{,}7 \\
+\bottomrule
+\end{tabular}
+\caption{Alertas con la proporción real (3{,}2\% de quiebras), protocolo B, 10 repeticiones (promedio $\pm$ desviación estándar). El recall es $1-$ error Tipo I.}
+\label{tab:precision}
+\end{table}
+
+Todos los modelos detectan entre 180 y 190 de las 220 quiebras, pero generan entre 900 y 1.100 falsas alarmas: solo una de cada seis alertas es correcta.
+
+% =====================================================================
+\section{Análisis crítico}
+
+\textbf{Comparación con el paper.} Con menos información (sin gobierno corporativo), los cinco modelos superan el rango del SVM de Liang et al.\ por 4 a 7 puntos de accuracy balanceado, con un error Tipo I de 13{,}5 a 18\%, menor que su 18--21\%. Aun así, \emph{no afirmamos que superamos al paper}, por varias razones:
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{Muestra distinta.} Liang et al.\ eligieron empresas sanas de tamaño e industria parecidos a las quebradas. Nosotros las elegimos al azar, y es probable que muchas sean claramente distintas de las quebradas, lo que hace el problema más fácil. Es la explicación más probable de la diferencia, pero no podemos comprobarlo porque el dataset no trae tamaño ni industria.
+    \item \textbf{Posibles empresas repetidas.} El dataset no identifica empresas ni años. Si una misma empresa aparece en varios años, podría quedar en entrenamiento y prueba a la vez, lo que inflaría los resultados. Ni las comprobaciones ni la estratificación pueden detectarlo.
+\end{itemize}
+
+\textbf{Incertidumbre.} La desviación entre repeticiones (0{,}5 a 1{,}9 puntos) subestima la incertidumbre real, porque las 220 quiebras son siempre las mismas: solo varían las sanas y la partición. Un remuestreo bootstrap de las quiebras daría intervalos más realistas.
+
+\textbf{Elección de hiperparámetros de la red.} El $\alpha=10$ y el ancho se eligieron con el mismo protocolo y los mismos datos con que se informa el resultado final, sin una validación cruzada anidada. Eso puede hacer el 85{,}8\% de la red levemente optimista. Igual, la conclusión no cambia: la red queda a la par de la regresión logística, no claramente por encima. La regresión logística, en cambio, elige $C$ con una validación cruzada interna, sin ver los datos de prueba.
+
+\textbf{¿Por qué la red no supera a la regresión logística?} Con 440 empresas y 94 variables muy correlacionadas, un modelo con miles de parámetros no tiene datos suficientes para aprender relaciones no lineales confiables. La regularización fuerte que necesita la red la acerca a un modelo lineal. Además, la señal del problema parece en buena parte lineal y concentrada en pocas variables de rentabilidad y endeudamiento. La regresión logística es más simple, más rápida e interpretable, así que es preferible con estos datos.
+
+\textbf{Diferencias entre modelos.} Salvo el SVM, que queda algo más abajo de forma consistente en el protocolo B, las diferencias entre modelos son de 1 a 2 puntos, del orden de la variación entre repeticiones. KNN tiene el menor error Tipo II pero el mayor Tipo I (18\%), así que es la opción menos conveniente para un banco.
+
+\textbf{Utilidad práctica.} Entrenar con una muestra 1:1 hace que el modelo trate ambas clases como si fueran igual de frecuentes. Por eso, con la proporción real, la precisión cae a cerca del 16\% (Tabla~\ref{tab:precision}). Esto no es un defecto del protocolo sino una consecuencia de usar el umbral de decisión por defecto con una clase tan poco frecuente. Para usar el modelo en la práctica habría que elegir el umbral según el costo de cada tipo de error y evaluar con curvas de precisión--recall.
+
+\textbf{Pendientes del plan.} Por tiempo, no alcanzamos a probar LDA/QDA, a revisar qué variables elige el lasso ni a estimar intervalos con bootstrap. Quedan como trabajo futuro.
+
+% =====================================================================
+\section{Conclusiones y trabajo futuro}
+
+\textbf{Conclusiones.}
+\begin{enumerate}[leftmargin=1.5em]
+    \item Solo con razones financieras es posible igualar y superar el accuracy balanceado del SVM lineal de Liang et al.\ (84--86\% contra 78--80{,}2\%), con un error Tipo I menor al 20\%. Así se cumple el objetivo planteado, con la advertencia de que la muestra de empresas sanas no es la misma.
+    \item Un preprocesamiento simple (recorte en los percentiles 1 y 99 más estandarización) maneja bien las variables extremas, y es especialmente importante para KNN.
+    \item Una red \textit{feedforward} no agrega valor frente a la regresión logística regularizada: su rendimiento depende de la regularización, no del tamaño. Con estos datos, recomendamos la regresión logística L2.
+    \item Las comprobaciones (etiquetas mezcladas y cambio de preprocesamiento) y el protocolo B, donde cada empresa es predicha por un modelo que no la vio, respaldan que los resultados no se deben a filtración de etiquetas.
+    \item Con la proporción real de quiebras, el modelo genera unas cinco falsas alarmas por cada quiebra detectada. Antes de usarlo en la práctica hay que ajustar el umbral de decisión.
+\end{enumerate}
+
+\textbf{Trabajo futuro.}
+\begin{itemize}[leftmargin=1.5em]
+    \item Ajustar el umbral de decisión según el costo de cada error y evaluar con ROC-AUC, PR-AUC, F1, precisión y recall sobre los datos desbalanceados.
+    \item Entrenar con todas las empresas usando pesos por clase o métodos de remuestreo, en vez de descartar el 97\% de las sanas.
+    \item Estimar la incertidumbre con bootstrap sobre las quiebras y elegir hiperparámetros con validación cruzada anidada.
+    \item Revisar qué variables elige el lasso y compararlas con las que selecciona el paper.
+    \item Probar LDA/QDA y modelos de árboles (\textit{gradient boosting}), que no requieren estandarizar y pueden captar no linealidades con menos datos.
+    \item Si se consigue información de empresa, año, tamaño e industria: validar por empresa (o por año) para descartar repeticiones, y emparejar sanas con quebradas como en el paper para una comparación directa.
+\end{itemize}
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+
+\end{document}

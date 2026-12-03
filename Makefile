@@ -1,4 +1,4 @@
-.PHONY: help sync data eda baselines NN_FF lab lint report clean
+.PHONY: help sync data eda baselines NN_FF precision lab lint report final clean
 
 REPORT_DIR := report
 REPORT := main
@@ -13,9 +13,11 @@ help:
 	@echo "make eda     - ejecutar notebooks/00_EDA.ipynb in-place"
 	@echo "make baselines - ejecutar notebooks/01_baselines.ipynb in-place"
 	@echo "make NN_FF   - ejecutar notebooks/02_NN_FF.ipynb in-place"
+	@echo "make precision - ejecutar notebooks/03_precision.ipynb in-place"
 	@echo "make lab     - abrir JupyterLab"
 	@echo "make lint    - ruff check"
 	@echo "make report  - compilar report/main.pdf (pdflatex + bibtex)"
+	@echo "make final   - compilar report/final.pdf (informe final)"
 	@echo "make clean   - borrar archivos auxiliares de LaTeX"
 
 sync:
@@ -33,6 +35,9 @@ baselines: data
 NN_FF: data
 	uv run jupyter nbconvert --to notebook --execute --inplace notebooks/02_NN_FF.ipynb
 
+precision: data
+	uv run jupyter nbconvert --to notebook --execute --inplace notebooks/03_precision.ipynb
+
 lab: sync
 	uv run jupyter lab
 
@@ -44,6 +49,9 @@ report:
 		&& bibtex $(REPORT) \
 		&& pdflatex -interaction=nonstopmode $(REPORT).tex \
 		&& pdflatex -interaction=nonstopmode $(REPORT).tex
+
+final:
+	$(MAKE) report REPORT=final
 
 clean:
 	cd $(REPORT_DIR) && rm -f $(REPORT).aux $(REPORT).log $(REPORT).out $(REPORT).bbl $(REPORT).blg $(REPORT).toc $(REPORT).fls $(REPORT).fdb_latexmk $(REPORT).synctex.gz

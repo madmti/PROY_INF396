@@ -65,12 +65,14 @@ def repeated_balanced_full_eval(
     n_reps: int = 5,
     n_splits: int = 10,
     n_jobs: int = -1,
+    metric_fn=error_rates,
 ) -> pd.DataFrame:
     """Entrena con la muestra balanceada y evalua sobre todo el dataset.
 
     Cada empresa se predice con un modelo que no la vio: las 440 de la muestra
     balanceada con CV estratificada (prediccion fuera del pliegue) y las sanas
     restantes con el modelo ajustado sobre toda la muestra balanceada.
+    `metric_fn(y_true, y_pred)` devuelve un dict de metricas (por defecto `error_rates`).
     Devuelve un DataFrame con una fila por (modelo, repeticion).
     """
     rows = []
@@ -85,5 +87,5 @@ def repeated_balanced_full_eval(
             pred_rest = pipe.fit(Xb, yb).predict(X.loc[rest])
             y_all = pd.concat([yb, y.loc[rest]])
             pred_all = np.concatenate([pred_b, pred_rest])
-            rows.append({"model": name, "rep": rep, **error_rates(y_all, pred_all)})
+            rows.append({"model": name, "rep": rep, **metric_fn(y_all, pred_all)})
     return pd.DataFrame(rows)

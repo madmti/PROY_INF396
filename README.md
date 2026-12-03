@@ -33,12 +33,14 @@ make data     # guarda data/taiwanese_bankruptcy.csv (ignorado por git)
 make eda      # ejecuta notebooks/00_EDA.ipynb
 make baselines # ejecuta notebooks/01_baselines.ipynb
 make NN_FF    # ejecuta notebooks/02_NN_FF.ipynb
+make precision # ejecuta notebooks/03_precision.ipynb
 ```
 
 ## Informe
 
 ```bash
 make report   # genera report/main.pdf
+make final    # genera report/final.pdf (informe final)
 make clean    # borra archivos auxiliares de LaTeX
 ```
 
